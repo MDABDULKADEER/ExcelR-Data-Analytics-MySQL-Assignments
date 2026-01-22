@@ -1,0 +1,174 @@
+# Q1.SELECT clause with WHERE, AND, DISTINCT, Wild Card (LIKE)
+# A.
+use classicmodels;
+select * from employees;
+select employeeNumber,firstname,lastname from employees where jobTitle="Sales Rep" and reportsTo=1102;
+
+# B.
+select * from products;
+select productline from productlines where productLine like "%cars";
+
+# Q2. CASE STATEMENTS for Segmentation
+# A.
+select * from customers;
+select customerNumber,customerName, case 
+when country in ("USA","Canada")  then "North America"
+when country in ("UK","France","Germany") then "Europe"
+else "Other"
+end as customerSegment from customers limit 14;
+
+# Q3. Group By with Aggregation functions and Having clause, Date and Time functions
+# A.
+select * from orderdetails;
+select productCode,sum(quantityOrdered) as "total_ordered" from orderdetails group by productCode order by total_ordered desc limit 10;
+
+# B.
+select * from payments;
+select monthname(paymentDate) as "payment_month",count(customerNumber) as "num_payments" from payments group by payment_month order by num_payments desc limit 5;
+
+# Q4. CONSTRAINTS: Primary, key, foreign key, Unique, check, not null, default
+
+create database Customers_Orders;
+use Customers_Orders;
+
+# A.
+create table Customers(customer_id int primary key auto_increment,
+                       first_name varchar(50) not null,
+                       last_name varchar(50) not null,
+                       email varchar(255) unique,
+                       phone_number varchar(20));
+# B.                       
+create table Orders(order_id int primary key auto_increment,
+                    customer_id int,
+                    order_date date,
+                    total_amount decimal(10,2) check(total_amount>0),
+                    foreign key(customer_id) references Customers(customer_id));
+                    
+# Q5. JOINS
+# A.
+use classicmodels;
+select country,count(orderNumber) as order_count from customers join orders on customers.customerNumber=orders.customerNumber group by country order by order_count desc limit 5;
+
+# Q6. SELF JOIN
+# A.
+create table project(EmployeeID int primary key auto_increment,
+                     FullName varchar(50) not null,
+                     Gender enum("Male","Female"),
+                     ManagerID int);
+insert into project values(1,"Pranaya","Male",3),
+		           (2,"Priyanka","Female",1),
+                   (3,"Preety","Female",null),
+                   (4,"Anurag","Male",1),
+                   (5,"Sambit","Male",1),
+                   (6,"Rajesh","Male",3),
+                   (7,"Hina","Female",3);
+select * from project;
+select P2.Fullname as "Manager Name",P1.Fullname as "Emp Name" from project p1 join project p2 on p1.managerid=p2.employeeid ORDER BY p2.FullName;
+
+# Q7. DDL Commands: Create, Alter, Rename    
+# A.   
+create table facility(Facility_ID int,
+					 Name varchar(100),
+                     State varchar(100),
+                     Country varchar(100));
+alter table facility modify column Facility_ID int primary key auto_increment;
+alter table facility add column City varchar(100) not null after Name;
+
+# Q8. Views in SQL    
+# A.                
+create view product_category_sales as
+select 
+    p.productLine,
+    sum(od.quantityOrdered * od.priceEach) as total_sales,
+    count(distinct od.orderNumber) as number_of_orders
+from productlines p
+join products prod on p.productLine = prod.productLine
+join orderdetails od on prod.productCode = od.productCode
+join orders o on od.orderNumber = o.orderNumber
+group by p.productLine;
+select * from product_category_sales;  
+
+# Q9. Stored Procedures in SQL with parameters
+# A.
+DELIMITER //
+CREATE DEFINER=`root`@`localhost` PROCEDURE `Get_country_payments`(in_year int,in_country varchar(20))
+BEGIN
+select year(p.paymentDate) as Year,c.country as country,concat(round(sum(p.amount)/1000), 'K') AS TotalAmount from customers c join payments p on c.customerNumber=p.customerNumber where year(p.paymentDate)=in_year and c.country=in_country group by year(p.paymentDate), c.country;
+END
+DELIMITER ;
+call classicmodels.Get_country_payments(2003,"France");
+
+# Q10. Window functions - Rank, dense_rank, lead and lag
+# A.
+select c.customerName,count(o.orderNumber) as Order_count,dense_rank() over (order by count(o.orderNumber) desc) as order_frequency_rnk from customers c join orders o on o.customerNumber=c.customerNumber group by c.customerName limit 9;
+
+# B.
+with monthly_orders as (
+    select
+        year(orderDate) as Year,
+        month(orderDate) as MonthNum,
+        monthname(orderDate) AS Month,
+        count(orderNumber) AS Total_Orders
+    from Orders
+    group by year(orderDate), month(orderDate), monthname(orderDate)
+),
+yoy_calc as (
+    select 
+        Year,
+        Month,
+        MonthNum,
+        Total_Orders,
+        lag(Total_Orders) over (order by Year, MonthNum) as Prev_Month_Orders
+    from monthly_orders
+)
+select 
+    Year,
+    Month,
+    Total_Orders,
+    case 
+        when Prev_Month_Orders is null then null
+        when Prev_Month_Orders = 0 then '100%'
+        else concat(round(((Total_Orders - Prev_Month_Orders) * 100.0 / Prev_Month_Orders), 0), '%')
+    end as `% YoY Change`
+from yoy_calc
+order by Year, MonthNum;
+
+# Q11.Subqueries and their applications
+# A.
+select productLine,count(*) as Total from products where buyprice>(select avg(buyprice) from products) group by productline order by Total desc;
+
+# Q12. ERROR HANDLING in SQL
+
+create table Emp_EH(EmpID int primary key,EmpName varchar(50),EmailAddress varchar(50));
+
+DELIMITER //
+create procedure `Handle_Values`(EmpID int,EmpName varchar(50),EmailAddress varchar(50))
+BEGIN
+declare continue handler for 1048
+begin
+select "Error occurred" as Message;
+end;
+insert into Emp_EH(EmpID, EmpName, EmailAddress) values (EmpID, EmpName, EmailAddress);
+END //
+DELIMITER ;
+call classicmodels.Handle_Values(1,"Kadeer","kadeer@gmail.com");
+call classicmodels.Handle_Values(null,"Abdul","kadeer@gmail.com");
+
+# Q13. TRIGGERS
+
+create table Emp_BIT(Name varchar(20),Occupation varchar(20),Working_date date,Working_hours int);
+
+DELIMITER //
+CREATE DEFINER = CURRENT_USER TRIGGER `classicmodels`.`emp_bit_BEFORE_INSERT` BEFORE INSERT ON `emp_bit` FOR EACH ROW
+BEGIN
+if new.Working_hours<0 then set new.Working_hours=-new.Working_hours;
+end if;
+END //
+DELIMITER ;
+
+insert into Emp_BIT values ('Robin', 'Scientist', '2020-10-04', 12),  
+('Warner', 'Engineer', '2020-10-04', 10),  
+('Peter', 'Actor', '2020-10-04', 13),  
+('Marco', 'Doctor', '2020-10-04', 14),  
+('Brayden', 'Teacher', '2020-10-04', 12),  
+('Antonio', 'Business', '2020-10-04', 11); 
